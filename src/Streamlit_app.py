@@ -74,7 +74,6 @@ def extract_model_names(model_inf: Any)->Tuple[str, ...]:
         logger.error(f"Error extracting model names: {e}")
         return tuple()
 
-#There is an bug.
 def create_vector_database(file):
     """
     Create a vector database from an uploaded PDF file.
