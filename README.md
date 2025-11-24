@@ -1,32 +1,65 @@
 # RAG PDF Chat
 
-Local RAG experiment for chatting with a PDF using LangChain, Ollama models, and a Chroma vector store. The notebook walks through loading a PDF, chunking it, embedding the text locally, and preparing an LLM for retrieval-augmented answers.
+A local Retrieval-Augmented Generation application that allows you to upload a PDF, build a vector database from it, and chat with the document using Ollama-powered local language models. The project includes both a Streamlit web interface and a Jupyter notebook demonstrating the full RAG pipeline.
 
-## Project layout
-- `notebooks/Rag.ipynb` — step-by-step notebook to build the RAG pipeline.
-- `data/Self-Tracking_for_Health_and_the_Quantified_Self_R.pdf` — sample document used in the notebook.
-- `requiremnets.txt` — Python dependencies (note the filename typo is intentional to match the repo).
+## Features
 
-## Prerequisites
-- Python 3.10+ and `pip`.
-- [Ollama](https://ollama.ai) running locally with the models used in the notebook:
-  - `ollama pull nomic-embed-text`
-  - `ollama pull llama3.5`
-- Enough disk space for Chroma's local vector store (created automatically in the working directory).
+* Local, privacy-preserving PDF question answering
+* PDF upload and page preview
+* Text extraction, chunking, and embedding
+* Chroma-based vector database
+* Retrieval‑augmented responses using Ollama LLMs
+* Streamlit chat interface
 
-## Setup
-```bash
+## Project Structure
+
+```
+RAG-pdf-chat/
+├── src/Streamlit_app.py # Streamlit app       
+├── notebooks/           # RAG pipeline notebook
+│   └── Rag.ipynb
+├── data/                # Sample PDF and vector data
+│   └── Sample.pdf
+├── requiremnets.txt     # Dependencies
+└── README.md
+```
+
+## Requirements
+
+* Python 3.10+
+* Ollama installed and running locally
+
+Required models:
+
+```
+ollama pull nomic-embed-text
+ollama pull llama3.5
+```
+
+## Installation
+
+```
 python3 -m venv venv
 source venv/bin/activate
 pip install -r requiremnets.txt
 ```
 
+## Running the Streamlit App
 
-## Customizing
-- Replace the sample PDF in `data/` with your own documents (and point the loader at them).
-- Adjust chunk sizes (`chunk_size` / `chunk_overlap`) for denser or sparser context.
-- Swap in a different Ollama model name if you prefer another LLM or embedding model.
+```
+streamlit run src/Streamlit_app.py
+```
 
-## Notes
-- The repo currently centers on the notebook workflow; a Streamlit app is not wired up yet despite dependencies being present.
-- Tests are not included; if you add modules, consider `pytest` for quick regression coverage.
+## Notebook
+
+The full step-by-step RAG process is demonstrated in:
+
+```
+notebooks/Rag.ipynb
+```
+
+## Customization
+
+* Replace the sample PDF in `data/`
+* Adjust chunking parameters
+* Switch to any Ollama-supported LLM or embedding model
