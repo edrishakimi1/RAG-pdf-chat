@@ -15,6 +15,7 @@ import warnings
 
 # Suppress torch warning
 warnings.filterwarnings('ignore', category=UserWarning, message='.*torch.classes.*')
+from langchain_community.document_loaders import PyPDFLoader
 
 from langchain_community.document_loaders import UnstructuredPDFLoader
 from langchain_ollama import OllamaEmbeddings
@@ -26,7 +27,8 @@ from langchain_ollama.chat_models import ChatOllama
 from langchain_core.runnables import RunnablePassthrough
 from langchain_classic.retrievers.multi_query import MultiQueryRetriever
 from typing import List, Tuple, Dict, Any, Optional
-
+PERSIST_DIRECTORY = os.path.join("data", "vectors")
+os.environ["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"] = "python"
 
 # Streamlit page configuration
 st.set_page_config(
@@ -61,7 +63,7 @@ def extract_model_names(model_inf: Any)->Tuple[str, ...]:
         # The new response format returns a list of Model objects
         if hasattr(model_inf, "models"):
             # Extract model names from the Model objects
-            model_names = tuple(model.model for model in models_info.models)
+            model_names = tuple(model.model for model in model_inf.models)
         else:
             # Fallback for any other format
             model_names = tuple()
@@ -72,7 +74,7 @@ def extract_model_names(model_inf: Any)->Tuple[str, ...]:
         logger.error(f"Error extracting model names: {e}")
         return tuple()
 
-
+#There is an bug.
 def create_vector_database(file):
     """
     Create a vector database from an uploaded PDF file.
@@ -89,7 +91,8 @@ def create_vector_database(file):
     with open(path, "wb") as f:
         f.write(file.getvalue())
         logger.info(f"File saved to temporary path: {path}")
-        loader = UnstructuredPDFLoader(path)
+        #loader = UnstructuredPDFLoader(path)
+        loader = PyPDFLoader(path)
         data = loader.load()
 
     text_splitter = RecursiveCharacterTextSplitter(chunk_size=7500, chunk_overlap=100)
@@ -217,154 +220,102 @@ def main() -> None:
     """
     Main function to run the Streamlit application.
     """
-    st.subheader("🧠 Ollama PDF RAG playground", divider="gray", anchor=False)
+    st.subheader("Ollama-Powered PDF Retrieval-Augmented Chatbot", divider="gray", anchor=False)
 
-    # Get available models
+    # Get models
     models_info = ollama.list()
     available_models = extract_model_names(models_info)
 
-    # Create layout
     col1, col2 = st.columns([1.5, 2])
 
-    # Initialize session state
-    if "messages" not in st.session_state:
-        st.session_state["messages"] = []
-    if "vector_db" not in st.session_state:
-        st.session_state["vector_db"] = None
-    if "use_sample" not in st.session_state:
-        st.session_state["use_sample"] = False
+    # Initialize state
+    st.session_state.setdefault("messages", [])
+    st.session_state.setdefault("vector_db", None)
+    st.session_state.setdefault("pdf_pages", None)
+    st.session_state.setdefault("file_upload", None)
 
-    # Model selection
+    # 1) Model select ALWAYS shown
     if available_models:
         selected_model = col2.selectbox(
-            "Pick a model available locally on your system ↓", 
+            "Pick a model available locally on your system ↓",
             available_models,
             key="model_select"
         )
-
-    # Add checkbox for sample PDF
-    use_sample = col1.toggle(
-        "Use sample PDF (Scammer Agent Paper)", 
-        key="sample_checkbox"
-    )
-    
-    # Clear vector DB if switching between sample and upload
-    if use_sample != st.session_state.get("use_sample"):
-        if st.session_state["vector_db"] is not None:
-            st.session_state["vector_db"].delete_collection()
-            st.session_state["vector_db"] = None
-            st.session_state["pdf_pages"] = None
-        st.session_state["use_sample"] = use_sample
-
-    if use_sample:
-        # Use the sample PDF
-        sample_path = "data/pdfs/sample/scammer-agent.pdf"
-        if os.path.exists(sample_path):
-            if st.session_state["vector_db"] is None:
-                with st.spinner("Processing sample PDF..."):
-                    loader = UnstructuredPDFLoader(file_path=sample_path)
-                    data = loader.load()
-                    text_splitter = RecursiveCharacterTextSplitter(chunk_size=7500, chunk_overlap=100)
-                    chunks = text_splitter.split_documents(data)
-                    st.session_state["vector_db"] = Chroma.from_documents(
-                        documents=chunks,
-                        embedding=OllamaEmbeddings(model="nomic-embed-text"),
-                        persist_directory=PERSIST_DIRECTORY,
-                        collection_name="sample_pdf"
-                    )
-                    # Open and display the sample PDF
-                    with pdfplumber.open(sample_path) as pdf:
-                        st.session_state["pdf_pages"] = [page.to_image().original for page in pdf.pages]
-        else:
-            st.error("Sample PDF file not found in the current directory.")
     else:
-        # Regular file upload with unique key
-        file_upload = col1.file_uploader(
-            "Upload a PDF file ↓", 
-            type="pdf", 
-            accept_multiple_files=False,
-            key="pdf_uploader"
-        )
+        st.error("No local Ollama models found. Install one first.")
+        return
 
-        if file_upload:
-            if st.session_state["vector_db"] is None:
-                with st.spinner("Processing uploaded PDF..."):
-                    st.session_state["vector_db"] = create_vector_database(file_upload)
-                    # Store the uploaded file in session state
-                    st.session_state["file_upload"] = file_upload
-                    # Extract and store PDF pages
-                    with pdfplumber.open(file_upload) as pdf:
-                        st.session_state["pdf_pages"] = [page.to_image().original for page in pdf.pages]
+    # 2) PDF uploader ALWAYS shown
+    file_upload = col1.file_uploader(
+        "Upload a PDF file ↓",
+        type="pdf",
+        accept_multiple_files=False,
+        key="pdf_uploader"
+    )
 
-    # Display PDF if pages are available
-    if "pdf_pages" in st.session_state and st.session_state["pdf_pages"]:
-        # PDF display controls
-        zoom_level = col1.slider(
-            "Zoom Level", 
-            min_value=100, 
-            max_value=1000, 
-            value=700, 
+    # 3) If new file uploaded → process it once
+    if file_upload and st.session_state["file_upload"] != file_upload:
+        with st.spinner("Processing uploaded PDF..."):
+            st.session_state["vector_db"] = create_vector_database(file_upload)
+            st.session_state["file_upload"] = file_upload
+
+            # Extract pages as images
+            with pdfplumber.open(file_upload) as pdf:
+                st.session_state["pdf_pages"] = [
+                    page.to_image().original for page in pdf.pages
+                ]
+
+    # 4) Display PDF pages
+    if st.session_state["pdf_pages"]:
+        zoom = col1.slider(
+            "Zoom Level",
+            min_value=100,
+            max_value=1000,
+            value=700,
             step=50,
             key="zoom_slider"
         )
 
-        # Display PDF pages
         with col1:
             with st.container(height=410, border=True):
                 for page_image in st.session_state["pdf_pages"]:
-                    st.image(page_image, width=zoom_level)
+                    st.image(page_image, width=zoom)
 
-    # Delete collection button
-    delete_collection = col1.button(
-        "⚠️ Delete collection", 
-        type="secondary",
-        key="delete_button"
-    )
-
-    if delete_collection:
+    # 5) Delete collection
+    if col1.button("⚠️ Delete collection", type="secondary"):
         delete_vector_db(st.session_state["vector_db"])
 
-    # Chat interface
+    # 6) CHAT UI
     with col2:
         message_container = st.container(height=500, border=True)
 
-        # Display chat history
-        for i, message in enumerate(st.session_state["messages"]):
+        # Render chat history
+        for message in st.session_state["messages"]:
             avatar = "🤖" if message["role"] == "assistant" else "😎"
             with message_container.chat_message(message["role"], avatar=avatar):
                 st.markdown(message["content"])
 
-        # Chat input and processing
-        if prompt := st.chat_input("Enter a prompt here...", key="chat_input"):
-            try:
-                # Add user message to chat
-                st.session_state["messages"].append({"role": "user", "content": prompt})
-                with message_container.chat_message("user", avatar="😎"):
-                    st.markdown(prompt)
+        # Chat input
+        if prompt := st.chat_input("Enter a prompt here..."):
+            st.session_state["messages"].append({"role": "user", "content": prompt})
+            with message_container.chat_message("user", avatar="😎"):
+                st.markdown(prompt)
 
-                # Process and display assistant response
+            if st.session_state["vector_db"]:
                 with message_container.chat_message("assistant", avatar="🤖"):
                     with st.spinner(":green[processing...]"):
-                        if st.session_state["vector_db"] is not None:
-                            response = process_question(
-                                prompt, st.session_state["vector_db"], selected_model
-                            )
-                            st.markdown(response)
-                        else:
-                            st.warning("Please upload a PDF file first.")
+                        response = process_question(
+                            prompt,
+                            st.session_state["vector_db"],
+                            st.session_state["model_select"]
+                        )
+                        st.markdown(response)
+                st.session_state["messages"].append(
+                    {"role": "assistant", "content": response}
+                )
+            else:
+                st.warning("Please upload a PDF file first.")
 
-                # Add assistant response to chat history
-                if st.session_state["vector_db"] is not None:
-                    st.session_state["messages"].append(
-                        {"role": "assistant", "content": response}
-                    )
-
-            except Exception as e:
-                st.error(e, icon="⛔️")
-                logger.error(f"Error processing prompt: {e}")
-        else:
-            if st.session_state["vector_db"] is None:
-                st.warning("Upload a PDF file or use the sample PDF to begin chat...")
 
 
 if __name__ == "__main__":
